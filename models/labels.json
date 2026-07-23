@@ -1,0 +1,9 @@
+{
+  "Burglary": 0,
+  "Fighting": 1,
+  "NormalVideos": 2,
+  "Robbery": 3,
+  "Shoplifting": 4,
+  "Stealing": 5,
+  "Vandalism": 6
+}

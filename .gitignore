@@ -1,0 +1,36 @@
+# Raw dataset download (root-level, ~88k images — never commit)
+/dataset/
+
+# Raw and processed video data (large binary files — do not commit)
+data/raw/**/*.mp4
+data/raw/**/*.avi
+data/raw/**/*.mov
+data/raw/**/*.mkv
+data/processed/**/*.mp4
+data/processed/**/*.avi
+data/processed/**/*.mov
+data/processed/**/*.mkv
+data/processed/**/*.jpg
+data/processed/**/*.png
+
+# Keep folder structure in git
+!data/**/.gitkeep
+
+# Model checkpoints / exports (large binaries — do not commit)
+models/checkpoints/
+models/exports/
+models/logs/
+*.h5
+*.weights.h5
+*.tflite
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+venv/
+.venv/
+
+# OS
+.DS_Store
+Thumbs.db
