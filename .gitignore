@@ -1,6 +1,10 @@
 # Raw dataset download (root-level, ~88k images — never commit)
 /dataset/
 
+# Local backup/export archives (raw dataset + data/ zipped up — never commit)
+/retailedge-ucfcrime.zip
+/retailedge-code.zip
+
 # Raw and processed video data (large binary files — do not commit)
 data/raw/**/*.mp4
 data/raw/**/*.avi
@@ -20,6 +24,7 @@ data/processed/**/*.png
 models/checkpoints/
 models/exports/
 models/logs/
+models/pretrained/
 *.h5
 *.weights.h5
 *.tflite
