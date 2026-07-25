@@ -3,3 +3,14 @@ Pillow>=11.0
 tabulate>=0.9
 tensorflow>=2.15
 numpy>=1.26
+
+# MoViNet model + training. On Kaggle this should install cleanly.
+# On local Windows + Python 3.13, `pip install tf-models-official` may fail
+# building an old pinned pyyaml (no prebuilt wheel for 3.13); workaround:
+# `pip install --no-deps tf-models-official` then install tf_keras,
+# gin-config, tensorflow-hub, tensorflow-model-optimization,
+# opencv-python-headless, py-cpuinfo, psutil, scipy, pycocotools,
+# tensorflow-datasets, tf_slim, sentencepiece, seqeval, sacrebleu,
+# matplotlib, Cython, and a modern pyyaml individually.
+tf-models-official>=2.15
+tensorboard>=2.15

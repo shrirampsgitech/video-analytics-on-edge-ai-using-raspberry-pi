@@ -23,6 +23,13 @@ full rationale, not repeated here):
       per-run) — the class_label <-> index mapping must stay identical
       across every checkpoint and at inference time; a per-run mapping
       would silently break compatibility between runs.
+    - `project_root` and `input_root` are deliberately two separate fields,
+      not one: on Kaggle, dataset inputs (sequence manifests, frame
+      manifest) are mounted read-only under `/kaggle/input/<slug>`, while
+      outputs (checkpoints/logs/exports/labels.json) must go under the
+      separate, writable `/kaggle/working`. A single root can't serve both.
+      `input_root` defaults to None, which falls back to `project_root` --
+      exactly local dev's original single-root behavior, unchanged.
 """
 
 from __future__ import annotations
@@ -57,10 +64,22 @@ class TrainingConfig:
     # Environment / run identity
     # ------------------------------------------------------------------
     project_root: Path = Path(".")
+    # Where read-only dataset inputs (sequence manifests, frame manifest)
+    # are resolved from, when given as relative paths. None (the default)
+    # falls back to project_root -- exactly local dev's original single-root
+    # behavior, unchanged. Set this on Kaggle, where inputs are mounted
+    # read-only under /kaggle/input/<dataset-slug> while project_root
+    # (/kaggle/working) is the separate, writable output root -- a single
+    # root can't serve both, since /kaggle/input can't be written to and
+    # /kaggle/working starts empty. kinetics_checkpoint_path is unaffected
+    # by this field; pass it as an absolute path directly (see for_kaggle()).
+    input_root: Optional[Path] = None
     run_id: str = field(default_factory=_default_run_id)
 
     # ------------------------------------------------------------------
-    # Dataset input paths (relative to project_root unless given as absolute)
+    # Dataset input paths (relative to input_root, falling back to
+    # project_root if input_root is unset; absolute paths pass through
+    # unchanged either way)
     # ------------------------------------------------------------------
     sequences_dir: Path = Path("data/processed/sequences")
     frame_manifest_relative_path: Path = Path("data/processed/frame_manifest.csv")
@@ -213,24 +232,37 @@ class TrainingConfig:
     # Path resolution helpers
     # ------------------------------------------------------------------
     def _resolve(self, relative_or_absolute: Path) -> Path:
-        """Join a path onto project_root unless it's already absolute."""
+        """Join a path onto project_root (the writable output root) unless it's already absolute."""
         return relative_or_absolute if relative_or_absolute.is_absolute() else self.project_root / relative_or_absolute
+
+    def _resolve_input(self, relative_or_absolute: Path) -> Path:
+        """Join a path onto input_root (the read-only dataset root) unless it's already absolute.
+
+        Falls back to project_root when input_root is unset -- exactly
+        local dev's original (single-root) behavior, unchanged. See
+        input_root's field docstring for why dataset-input paths and
+        output paths need to be resolvable against different roots on Kaggle.
+        """
+        if relative_or_absolute.is_absolute():
+            return relative_or_absolute
+        root = self.input_root if self.input_root is not None else self.project_root
+        return root / relative_or_absolute
 
     @property
     def frame_manifest_path(self) -> Path:
-        return self._resolve(self.frame_manifest_relative_path)
+        return self._resolve_input(self.frame_manifest_relative_path)
 
     @property
     def train_sequences_path(self) -> Path:
-        return self._resolve(self.sequences_dir) / "train_sequences.csv"
+        return self._resolve_input(self.sequences_dir) / "train_sequences.csv"
 
     @property
     def val_sequences_path(self) -> Path:
-        return self._resolve(self.sequences_dir) / "val_sequences.csv"
+        return self._resolve_input(self.sequences_dir) / "val_sequences.csv"
 
     @property
     def test_sequences_path(self) -> Path:
-        return self._resolve(self.sequences_dir) / "test_sequences.csv"
+        return self._resolve_input(self.sequences_dir) / "test_sequences.csv"
 
     @property
     def labels_path(self) -> Path:
@@ -251,7 +283,7 @@ class TrainingConfig:
 
     @property
     def run_config_path(self) -> Path:
-        """Where this exact config is persisted for reproducibility (see callbacks.py)."""
+        """Where this exact config is persisted for reproducibility (see train.py's run_training())."""
         return self.checkpoint_dir / "run_config.json"
 
     @property
@@ -270,9 +302,30 @@ class TrainingConfig:
         return cls(**defaults)
 
     @classmethod
-    def for_kaggle(cls, **overrides: object) -> "TrainingConfig":
-        """Config rooted at /kaggle/working (Kaggle Notebook runtime)."""
-        defaults: dict[str, object] = {"project_root": Path("/kaggle/working")}
+    def for_kaggle(cls, input_root: Optional[Path] = None, **overrides: object) -> "TrainingConfig":
+        """Config rooted at /kaggle/working for outputs (checkpoints/logs/exports/labels.json).
+
+        Args:
+            input_root: Where read-only dataset inputs (sequence manifests,
+                frame manifest) are mounted -- typically
+                `/kaggle/input/<dataset-slug>`. Defaults to None, which
+                resolves those paths under project_root (/kaggle/working)
+                instead -- i.e. the behavior before this parameter existed.
+                Pass it explicitly to match Kaggle's actual mount layout::
+
+                    TrainingConfig.for_kaggle(
+                        input_root=Path("/kaggle/input/retailedge-project"),
+                        kinetics_checkpoint_path=Path(
+                            "/kaggle/input/movinet-a0-base/movinet_a0_base"
+                        ),
+                    )
+
+                `kinetics_checkpoint_path` is unaffected by `input_root`
+                (it typically lives in its own, separately-named input
+                dataset) -- pass it as an absolute path directly, as above.
+            **overrides: Any other TrainingConfig field to override.
+        """
+        defaults: dict[str, object] = {"project_root": Path("/kaggle/working"), "input_root": input_root}
         defaults.update(overrides)
         return cls(**defaults)
 
@@ -289,6 +342,7 @@ class TrainingConfig:
         """JSON-serializable view of every field, for persisting to run_config.json."""
         return {
             "project_root": str(self.project_root),
+            "input_root": str(self.input_root) if self.input_root is not None else None,
             "run_id": self.run_id,
             "sequences_dir": str(self.sequences_dir),
             "frame_manifest_relative_path": str(self.frame_manifest_relative_path),
