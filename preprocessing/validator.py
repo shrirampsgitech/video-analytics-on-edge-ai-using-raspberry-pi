@@ -1,4 +1,10 @@
-"""Detects corrupted / unreadable frame images so they never reach a split."""
+"""Detects corrupted / unreadable frame images so they never reach a split.
+
+Frame paths in the manifest are relative to raw_dir (portable, see
+preprocessing/manifest.py) -- this module joins raw_dir back on only to
+actually open each file for validation; the manifest itself is never
+rewritten to hold absolute paths.
+"""
 
 from __future__ import annotations
 
@@ -34,10 +40,18 @@ def _check_image(frame_path: str) -> str | None:
 
 def validate_frames(
     frame_manifest: pd.DataFrame,
+    raw_dir: Path,
     workers: int = 4,
     log_every: int = 5000,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Check every frame in the manifest for corruption.
+
+    `frame_manifest["frame_path"]` is relative to `raw_dir` (see
+    `build_frame_manifest`) -- `raw_dir` is joined on here only to actually
+    open each file for validation. The stored `frame_path` values
+    themselves pass through unchanged (still relative) in both returned
+    DataFrames; only this function's internal open-for-validation step
+    needs a full path.
 
     Returns (valid_frame_manifest, corrupted_frames_df). The valid manifest
     keeps the original column order; corrupted_frames_df additionally carries
@@ -46,13 +60,13 @@ def validate_frames(
     if frame_manifest.empty:
         return frame_manifest.copy(), pd.DataFrame(columns=CORRUPTED_FRAME_COLUMNS)
 
-    paths = frame_manifest["frame_path"].tolist()
-    total = len(paths)
+    full_paths = [str(raw_dir / p) for p in frame_manifest["frame_path"]]
+    total = len(full_paths)
     errors: list[str | None] = [None] * total
 
     logger.info("Validating %d frame images with %d worker process(es)...", total, workers)
     with ProcessPoolExecutor(max_workers=workers) as executor:
-        for i, error in enumerate(executor.map(_check_image, paths, chunksize=200)):
+        for i, error in enumerate(executor.map(_check_image, full_paths, chunksize=200)):
             errors[i] = error
             if (i + 1) % log_every == 0:
                 logger.info("Validated %d/%d frames", i + 1, total)

@@ -40,7 +40,7 @@ def run_pipeline(config: PipelineConfig) -> dict[str, pd.DataFrame]:
         raise ValueError(f"No frame images found under {config.raw_dir}")
 
     logger.info("Stage 3/6: validating frame images")
-    frame_manifest, corrupted_frames = validate_frames(raw_frame_manifest, workers=config.workers)
+    frame_manifest, corrupted_frames = validate_frames(raw_frame_manifest, raw_dir=config.raw_dir, workers=config.workers)
 
     frame_manifest.to_csv(config.frame_manifest_path, index=False)
     logger.info("Wrote %s (%d rows)", config.frame_manifest_path, len(frame_manifest))

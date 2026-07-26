@@ -47,7 +47,18 @@ def build_frame_manifest(
     class_folders: Iterable[str],
     image_extensions: frozenset[str],
 ) -> pd.DataFrame:
-    """Scan every class folder and produce one row per frame image found."""
+    """Scan every class folder and produce one row per frame image found.
+
+    `frame_path` is stored as a POSIX-style path *relative to raw_dir*
+    (e.g. "Burglary/Burglary005_x264_0.png"), never an absolute path.
+    Frame manifests are meant to be portable across machines and platforms
+    -- absolute paths captured on whichever machine happened to run
+    preprocessing (e.g. "C:/Users/.../dataset/...") are meaningless on any
+    other machine, including Kaggle or a Raspberry Pi. Consumers (see
+    `training/dataset.py`) reconstruct the real path by joining this
+    relative path onto their own local `raw_dataset_root`, which differs
+    per environment but is never baked into the manifest itself.
+    """
     records: list[dict] = []
     skipped = 0
 
@@ -65,7 +76,7 @@ def build_frame_manifest(
             video_id, frame_index = parsed
             records.append(
                 {
-                    "frame_path": file_path.resolve().as_posix(),
+                    "frame_path": file_path.relative_to(raw_dir).as_posix(),
                     "video_id": video_id,
                     "class_label": class_label,
                     "frame_index": frame_index,

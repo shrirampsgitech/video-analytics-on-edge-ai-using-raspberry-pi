@@ -13,6 +13,14 @@ done with Pillow (already a project dependency, used the same way in
 arrays. That keeps this module testable with a single sample in isolation,
 with no TF graph/eager context required, and keeps the "independent of
 model training" requirement literal rather than aspirational.
+
+Path portability: `frame_manifest.csv`'s `frame_path` column stores paths
+*relative to the raw dataset root* (e.g. "Burglary/Burglary005_x264_0.png"),
+never absolute -- see `preprocessing/manifest.py`. This class reconstructs
+the real, openable path as `raw_dataset_root / frame_path` (a required
+constructor argument), so the same manifest works unchanged on Windows,
+Linux, Kaggle, Docker, or a Raspberry Pi -- only `raw_dataset_root` differs
+per environment, never the manifest or any code path here.
 """
 
 from __future__ import annotations
@@ -56,6 +64,7 @@ class SequenceDataset:
         sequences_csv_path: Path,
         frame_manifest_path: Path,
         labels_path: Path,
+        raw_dataset_root: Path,
         split: str,
         frame_height: int,
         frame_width: int,
@@ -68,6 +77,12 @@ class SequenceDataset:
             frame_manifest_path: Path to frame_manifest.csv (frame_path,
                 video_id, frame_index, class_label).
             labels_path: Path to the canonical, run-independent labels.json.
+            raw_dataset_root: Root directory the raw extracted-frame images
+                live under. frame_manifest.csv's `frame_path` values are
+                relative to this root (e.g. "Burglary/Burglary005_x264_0.png");
+                every actual file path used to open an image is computed as
+                `raw_dataset_root / frame_path`, never read from the
+                manifest directly.
             split: One of "train", "val", "test". Only "train" is permitted
                 to create labels.json when it doesn't exist yet — see
                 `_load_or_create_label_mapping` for why.
@@ -93,10 +108,11 @@ class SequenceDataset:
         self.frame_height = frame_height
         self.frame_width = frame_width
         self.num_channels = num_channels
+        self.raw_dataset_root = raw_dataset_root
         self._labels_path = labels_path
 
         self._sequence_df = self._load_sequence_manifest(sequences_csv_path)
-        self._frame_lookup = self._build_frame_lookup(frame_manifest_path)
+        self._frame_lookup = self._build_frame_lookup(frame_manifest_path, raw_dataset_root)
 
         if verify_frames_on_init:
             self._verify_frames_exist()
@@ -126,6 +142,7 @@ class SequenceDataset:
             sequences_csv_path=split_to_path[split],
             frame_manifest_path=config.frame_manifest_path,
             labels_path=config.labels_path,
+            raw_dataset_root=config.raw_dataset_root_path,
             split=split,
             frame_height=config.frame_height,
             frame_width=config.frame_width,
@@ -151,8 +168,13 @@ class SequenceDataset:
         return df.reset_index(drop=True)
 
     @staticmethod
-    def _build_frame_lookup(path: Path) -> dict[tuple[str, int], str]:
-        """Builds a (video_id, frame_index) -> frame_path lookup from frame_manifest.csv."""
+    def _build_frame_lookup(path: Path, raw_dataset_root: Path) -> dict[tuple[str, int], str]:
+        """Builds a (video_id, frame_index) -> full_path lookup from frame_manifest.csv.
+
+        Each manifest row's `frame_path` is relative (see module docstring);
+        the full, openable path is computed once here as
+        `raw_dataset_root / frame_path`, not re-joined on every access.
+        """
         if not path.is_file():
             raise FileNotFoundError(f"frame_manifest not found: {path}")
 
@@ -162,7 +184,7 @@ class SequenceDataset:
             raise ValueError(f"frame_manifest {path} is missing required column(s): {sorted(missing)}")
 
         return {
-            (row.video_id, int(row.frame_index)): row.frame_path
+            (row.video_id, int(row.frame_index)): str(raw_dataset_root / row.frame_path)
             for row in frame_df.itertuples(index=False)
         }
 
