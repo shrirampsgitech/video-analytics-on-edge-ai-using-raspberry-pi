@@ -130,7 +130,7 @@ class TrainingConfig:
     # ------------------------------------------------------------------
     # Data pipeline
     # ------------------------------------------------------------------
-    batch_size: int = 4
+    batch_size: int = 2
     shuffle_buffer_size: int = 512
     random_seed: int = 42
 

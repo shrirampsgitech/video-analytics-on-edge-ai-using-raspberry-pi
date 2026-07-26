@@ -115,7 +115,10 @@ def _build_pipeline(
     if augment:
         dataset = dataset.map(_augment_clip, num_parallel_calls=2)
 
-    dataset = dataset.batch(config.batch_size)
+    dataset = dataset.batch(
+    config.batch_size,
+    drop_remainder=True
+)
     dataset = dataset.prefetch(1)
     return dataset
 
