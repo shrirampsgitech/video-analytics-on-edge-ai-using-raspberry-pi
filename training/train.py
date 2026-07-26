@@ -61,10 +61,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
+import psutil
 import tensorflow as tf
 import tf_keras
 
@@ -84,6 +86,22 @@ logger = logging.getLogger(__name__)
 # private constant across a module boundary) because it's a small, closed,
 # already-validated set, not an arbitrary business rule.
 _MODE_BY_METRIC = {"val_macro_f1": "max", "val_accuracy": "max", "val_loss": "min"}
+
+
+class MemoryLogger(tf.keras.callbacks.Callback):
+    """Prints process RAM before/after each epoch for training memory monitoring."""
+
+    def on_train_begin(self, logs=None):
+        print("\n========== MEMORY MONITOR ==========")
+
+    def on_epoch_begin(self, epoch, logs=None):
+        ram = psutil.Process(os.getpid()).memory_info().rss / (1024**3)
+        print(f"RAM BEFORE Epoch {epoch+1}: {ram:.2f} GB")
+
+    def on_epoch_end(self, epoch, logs=None):
+        ram = psutil.Process(os.getpid()).memory_info().rss / (1024**3)
+        print(f"RAM AFTER Epoch {epoch+1}: {ram:.2f} GB")
+        print("=" * 60)
 
 
 class _ValidationMacroMetricsCallback(tf_keras.callbacks.Callback):
@@ -256,6 +274,7 @@ def _run_stage_one(
     _compile_model(model, loss_manager, config.phase_a_learning_rate, config.weight_decay)
 
     callbacks: list[tf_keras.callbacks.Callback] = [
+        MemoryLogger(),
         _ValidationMacroMetricsCallback(val_pipeline, metrics_manager),
         callback_manager.create_best_checkpoint_callback(),
         callback_manager.create_last_checkpoint_callback(),
@@ -309,6 +328,7 @@ def _run_stage_two(
         best_checkpoint_callback.best = best_metric_so_far
 
     callbacks: list[tf_keras.callbacks.Callback] = [
+        MemoryLogger(),
         _ValidationMacroMetricsCallback(val_pipeline, metrics_manager),
         best_checkpoint_callback,
         callback_manager.create_last_checkpoint_callback(),
