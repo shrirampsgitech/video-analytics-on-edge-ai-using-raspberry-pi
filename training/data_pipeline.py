@@ -110,13 +110,13 @@ def _build_pipeline(
             reshuffle_each_iteration=True,
         )
 
-    dataset = dataset.map(load_fn, num_parallel_calls=tf.data.AUTOTUNE)
+    dataset = dataset.map(load_fn, num_parallel_calls=2)
 
     if augment:
-        dataset = dataset.map(_augment_clip, num_parallel_calls=tf.data.AUTOTUNE)
+        dataset = dataset.map(_augment_clip, num_parallel_calls=2)
 
     dataset = dataset.batch(config.batch_size)
-    dataset = dataset.prefetch(tf.data.AUTOTUNE)
+    dataset = dataset.prefetch(1)
     return dataset
 
 

@@ -30,6 +30,13 @@ full rationale, not repeated here):
       separate, writable `/kaggle/working`. A single root can't serve both.
       `input_root` defaults to None, which falls back to `project_root` --
       exactly local dev's original single-root behavior, unchanged.
+    - `raw_dataset_root` exists because `frame_manifest.csv` stores frame
+      paths *relative* to wherever the raw images live (see
+      preprocessing/manifest.py), never absolute -- a manifest generated on
+      one machine is otherwise meaningless on any other (Kaggle, Docker, a
+      Raspberry Pi, a different developer's machine). This field is what
+      lets each environment supply its own root without touching the
+      manifest or any pipeline code.
 """
 
 from __future__ import annotations
@@ -83,6 +90,15 @@ class TrainingConfig:
     # ------------------------------------------------------------------
     sequences_dir: Path = Path("data/processed/sequences")
     frame_manifest_relative_path: Path = Path("data/processed/frame_manifest.csv")
+    # Where the raw extracted-frame images (dataset/<class>/<file>.png) live.
+    # frame_manifest.csv's frame_path column stores paths *relative to this
+    # root* (e.g. "Burglary/Burglary005_x264_0.png") -- see
+    # preprocessing/manifest.py -- so this root is what turns a manifest row
+    # back into an openable file. Defaults to "dataset" (matching local dev's
+    # existing layout, resolved like any other input path); on Kaggle, pass
+    # an absolute path to wherever the raw-images dataset is mounted, e.g.
+    # Path("/kaggle/input/retailedge-ucfcrime-images").
+    raw_dataset_root: Path = Path("dataset")
 
     # ------------------------------------------------------------------
     # Output root (checkpoints / logs / exports / labels all live under this)
@@ -114,8 +130,8 @@ class TrainingConfig:
     # ------------------------------------------------------------------
     # Data pipeline
     # ------------------------------------------------------------------
-    batch_size: int = 8
-    shuffle_buffer_size: int = 3000
+    batch_size: int = 4
+    shuffle_buffer_size: int = 512
     random_seed: int = 42
 
     # ------------------------------------------------------------------
@@ -253,6 +269,11 @@ class TrainingConfig:
         return self._resolve_input(self.frame_manifest_relative_path)
 
     @property
+    def raw_dataset_root_path(self) -> Path:
+        """Resolved root that frame_manifest.csv's relative frame_path values are joined onto."""
+        return self._resolve_input(self.raw_dataset_root)
+
+    @property
     def train_sequences_path(self) -> Path:
         return self._resolve_input(self.sequences_dir) / "train_sequences.csv"
 
@@ -315,14 +336,16 @@ class TrainingConfig:
 
                     TrainingConfig.for_kaggle(
                         input_root=Path("/kaggle/input/retailedge-project"),
+                        raw_dataset_root=Path("/kaggle/input/retailedge-ucfcrime-images"),
                         kinetics_checkpoint_path=Path(
                             "/kaggle/input/movinet-a0-base/movinet_a0_base"
                         ),
                     )
 
-                `kinetics_checkpoint_path` is unaffected by `input_root`
-                (it typically lives in its own, separately-named input
-                dataset) -- pass it as an absolute path directly, as above.
+                `kinetics_checkpoint_path` and `raw_dataset_root` are each
+                unaffected by `input_root` when given as absolute paths --
+                they typically live in their own, separately-named input
+                datasets -- so pass them as absolute paths directly, as above.
             **overrides: Any other TrainingConfig field to override.
         """
         defaults: dict[str, object] = {"project_root": Path("/kaggle/working"), "input_root": input_root}
@@ -346,6 +369,7 @@ class TrainingConfig:
             "run_id": self.run_id,
             "sequences_dir": str(self.sequences_dir),
             "frame_manifest_relative_path": str(self.frame_manifest_relative_path),
+            "raw_dataset_root": str(self.raw_dataset_root),
             "models_dir": str(self.models_dir),
             "sequence_length": self.sequence_length,
             "excluded_classes": sorted(self.excluded_classes),
